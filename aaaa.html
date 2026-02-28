@@ -1,0 +1,268 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Clock, LogIn, LogOut, FileSpreadsheet, History, Calendar, Trash2 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+
+interface AttendanceRecord {
+  id: string;
+  date: string;
+  checkIn: string;
+  checkOut: string | null;
+  totalHours: string | null;
+}
+
+export default function App() {
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [isCheckedIn, setIsCheckedIn] = useState(false);
+
+  // Update clock every second
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Load records from LocalStorage
+  useEffect(() => {
+    const savedRecords = localStorage.getItem('attendance_records');
+    if (savedRecords) {
+      const parsed = JSON.parse(savedRecords);
+      setRecords(parsed);
+      
+      // Check if user is currently checked in (last record has no checkOut)
+      if (parsed.length > 0 && !parsed[0].checkOut) {
+        setIsCheckedIn(true);
+      }
+    }
+  }, []);
+
+  // Save records to LocalStorage
+  useEffect(() => {
+    localStorage.setItem('attendance_records', JSON.stringify(records));
+  }, [records]);
+
+  const formatTime = (date: Date) => {
+    return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+
+  const formatDate = (date: Date) => {
+    return date.toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  };
+
+  const calculateDuration = (start: string, end: string) => {
+    const startTime = new Date(start).getTime();
+    const endTime = new Date(end).getTime();
+    const diffMs = endTime - startTime;
+    const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
+    const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+    return `${diffHrs}h ${diffMins}m`;
+  };
+
+  const handleCheckIn = () => {
+    const now = new Date();
+    const newRecord: AttendanceRecord = {
+      id: crypto.randomUUID(),
+      date: now.toISOString(),
+      checkIn: now.toISOString(),
+      checkOut: null,
+      totalHours: null,
+    };
+    setRecords([newRecord, ...records]);
+    setIsCheckedIn(true);
+  };
+
+  const handleCheckOut = () => {
+    const now = new Date();
+    const updatedRecords = [...records];
+    if (updatedRecords.length > 0 && !updatedRecords[0].checkOut) {
+      updatedRecords[0].checkOut = now.toISOString();
+      updatedRecords[0].totalHours = calculateDuration(updatedRecords[0].checkIn, now.toISOString());
+      setRecords(updatedRecords);
+      setIsCheckedIn(false);
+    }
+  };
+
+  const exportToCSV = () => {
+    if (records.length === 0) return;
+
+    const headers = ['Ngày', 'Giờ vào', 'Giờ ra', 'Tổng cộng'];
+    const csvContent = [
+      headers.join(','),
+      ...records.map(r => [
+        new Date(r.date).toLocaleDateString('vi-VN'),
+        r.checkIn ? new Date(r.checkIn).toLocaleTimeString('vi-VN') : '-',
+        r.checkOut ? new Date(r.checkOut).toLocaleTimeString('vi-VN') : '-',
+        r.totalHours || '-'
+      ].join(','))
+    ].join('\n');
+
+    const blob = new Blob(["\ufeff" + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `bao-cao-cham-cong-${new Date().toLocaleDateString('vi-VN')}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const clearHistory = () => {
+    if (window.confirm('Bạn có chắc chắn muốn xóa tất cả lịch sử chấm công?')) {
+      setRecords([]);
+      setIsCheckedIn(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-4xl mx-auto space-y-8">
+        
+        {/* Header & Real-time Clock */}
+        <header className="text-center space-y-4">
+          <motion.div 
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="inline-flex items-center justify-center p-3 bg-blue-600 rounded-2xl shadow-lg shadow-blue-200"
+          >
+            <Clock className="w-8 h-8 text-white" />
+          </motion.div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Hệ Thống Chấm Công</h1>
+          <div className="space-y-1">
+            <p className="text-5xl font-mono font-bold text-blue-600 tabular-nums">
+              {formatTime(currentTime)}
+            </p>
+            <p className="text-slate-500 font-medium">
+              {formatDate(currentTime)}
+            </p>
+          </div>
+        </header>
+
+        {/* Action Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={handleCheckIn}
+            disabled={isCheckedIn}
+            className={`flex flex-col items-center justify-center p-8 rounded-3xl transition-all shadow-xl ${
+              isCheckedIn 
+                ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
+                : 'bg-white text-blue-600 hover:bg-blue-50 border-2 border-blue-100'
+            }`}
+          >
+            <LogIn className="w-12 h-12 mb-4" />
+            <span className="text-xl font-bold">Check-in</span>
+            <span className="text-sm opacity-70 mt-1">Bắt đầu ca làm việc</span>
+          </motion.button>
+
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={handleCheckOut}
+            disabled={!isCheckedIn}
+            className={`flex flex-col items-center justify-center p-8 rounded-3xl transition-all shadow-xl ${
+              !isCheckedIn 
+                ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
+                : 'bg-blue-600 text-white hover:bg-blue-700 shadow-blue-200'
+            }`}
+          >
+            <LogOut className="w-12 h-12 mb-4" />
+            <span className="text-xl font-bold">Check-out</span>
+            <span className="text-sm opacity-70 mt-1">Kết thúc ca làm việc</span>
+          </motion.button>
+        </div>
+
+        {/* History Table */}
+        <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100">
+          <div className="p-6 border-bottom border-slate-100 flex items-center justify-between bg-slate-50/50">
+            <div className="flex items-center gap-2">
+              <History className="w-5 h-5 text-blue-600" />
+              <h2 className="text-lg font-bold text-slate-800">Lịch sử chấm công</h2>
+            </div>
+            <div className="flex gap-2">
+              <button 
+                onClick={exportToCSV}
+                disabled={records.length === 0}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                Xuất báo cáo
+              </button>
+              <button 
+                onClick={clearHistory}
+                disabled={records.length === 0}
+                className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all"
+                title="Xóa lịch sử"
+              >
+                <Trash2 className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-500 uppercase text-xs font-bold tracking-wider">
+                  <th className="px-6 py-4">Ngày</th>
+                  <th className="px-6 py-4">Giờ vào</th>
+                  <th className="px-6 py-4">Giờ ra</th>
+                  <th className="px-6 py-4">Tổng cộng</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                <AnimatePresence initial={false}>
+                  {records.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-6 py-12 text-center text-slate-400">
+                        Chưa có dữ liệu chấm công
+                      </td>
+                    </tr>
+                  ) : (
+                    records.map((record) => (
+                      <motion.tr 
+                        key={record.id}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="hover:bg-slate-50/50 transition-colors"
+                      >
+                        <td className="px-6 py-4">
+                          <div className="flex items-center gap-2">
+                            <Calendar className="w-4 h-4 text-slate-400" />
+                            <span className="font-medium text-slate-700">
+                              {new Date(record.date).toLocaleDateString('vi-VN')}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-slate-600 font-mono">
+                          {new Date(record.checkIn).toLocaleTimeString('vi-VN')}
+                        </td>
+                        <td className="px-6 py-4 text-slate-600 font-mono">
+                          {record.checkOut ? new Date(record.checkOut).toLocaleTimeString('vi-VN') : (
+                            <span className="text-blue-600 animate-pulse font-sans font-medium">Đang làm việc...</span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4">
+                          {record.totalHours ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                              {record.totalHours}
+                            </span>
+                          ) : '-'}
+                        </td>
+                      </motion.tr>
+                    ))
+                  )}
+                </AnimatePresence>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Footer Info */}
+        <footer className="text-center text-slate-400 text-sm">
+          <p>© {new Date().getFullYear()} Hệ Thống Chấm Công Nội Bộ</p>
+          <p className="mt-1 italic">Dữ liệu được lưu trữ an toàn trên trình duyệt của bạn.</p>
+        </footer>
+      </div>
+    </div>
+  );
+}
